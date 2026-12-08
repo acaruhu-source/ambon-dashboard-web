@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ambon Music Intelligence</title>
+    <!-- Memuat Tailwind CSS untuk styling cepat -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Memuat Plotly untuk grafik -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans p-6">
+    <div class="max-w-6xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-indigo-700">🎵 Ambon Music Intelligence</h1>
+            <p class="text-gray-600">Dari Data ke Budaya: Mendigitalisasi Suara Ambon</p>
+        </header>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white p-4 rounded-lg shadow text-center">
+                <h3 class="text-gray-500 text-sm">Total Lagu</h3>
+                <p id="total-lagu" class="text-2xl font-bold text-indigo-600">-</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow text-center">
+                <h3 class="text-gray-500 text-sm">Total Pencipta</h3>
+                <p id="total-pencipta" class="text-2xl font-bold text-indigo-600">-</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow text-center">
+                <h3 class="text-gray-500 text-sm">Sumber Data</h3>
+                <p id="total-sumber" class="text-2xl font-bold text-indigo-600">-</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow text-center">
+                <h3 class="text-gray-500 text-sm">Rentang Tahun</h3>
+                <p id="rentang-tahun" class="text-2xl font-bold text-indigo-600">-</p>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+            <div class="bg-white p-4 rounded-lg shadow">
+                <h3 class="font-semibold mb-2">📅 Lagu per Tahun Rilis</h3>
+                <div id="chart-tahun"></div>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow">
+                <h3 class="font-semibold mb-2">🎤 Pencipta Teratas</h3>
+                <div id="chart-pencipta"></div>
+            </div>
+        </div>
+
+        <!-- Tabel Katalog -->
+        <div class="bg-white p-6 rounded-lg shadow">
+            <h3 class="font-semibold mb-4">Katalog Lagu</h3>
+            <input type="text" id="search" placeholder="Cari judul atau pencipta..." class="w-full p-2 border border-gray-300 rounded mb-4">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-indigo-600 text-white">
+                            <th class="p-3">ID</th>
+                            <th class="p-3">Judul</th>
+                            <th class="p-3">Pencipta</th>
+                            <th class="p-3">Tahun</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabel-body">
+                        <!-- Data akan diisi JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Ambil data dari Google Sheet Anda (Ganti ID dengan milik Anda)
+        const SHEET_ID = "1_TUKwYFVCHoKzTOhsGW7vjdvJdogfcI5JdfCoHUORS4";
+        const URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=Form Responses 1`;
+
+        async function fetchData() {
+            const res = await fetch(URL);
+            const csv = await res.text();
+            // Parser CSV sederhana
+            const rows = csv.split('\n').map(r => r.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g));
+            const data = rows.slice(1).map(r => {
+                if(!r || r.length < 6) return null;
+                return {
+                    id: r[1]?.replace(/"/g, ''),
+                    judul: r[2]?.replace(/"/g, ''),
+                    pencipta: r[3]?.replace(/"/g, ''),
+                    tahun: parseInt(r[5]?.replace(/"/g, ''))
+                };
+            }).filter(i => i && i.judul);
+
+            return data;
+        }
+
+        async function init() {
+            const data = await fetchData();
+            if(data.length === 0) return;
+
+            // Hitung KPI
+            document.getElementById('total-lagu').innerText = data.length;
+            document.getElementById('total-pencipta').innerText = new Set(data.map(i => i.pencipta)).size;
+            
+            const years = data.map(i => i.tahun).filter(y => !isNaN(y));
+            const minYear = Math.min(...years);
+            const maxYear = Math.max(...years);
+            document.getElementById('rentang-tahun').innerText = `${minYear} - ${maxYear}`;
+            document.getElementById('total-sumber').innerText = "1 (YouTube)";
+
+            // Render Tabel
+            renderTable(data);
+
+            // Event Pencarian
+            document.getElementById('search').addEventListener('input', (e) => {
+                const q = e.target.value.toLowerCase();
+                renderTable(data.filter(i => i.judul.toLowerCase().includes(q) || i.pencipta.toLowerCase().includes(q)));
+            });
+
+            // Render Grafik Tahun
+            const yearCounts = data.reduce((acc, item) => {
+                acc[item.tahun] = (acc[item.tahun] || 0) + 1;
+                return acc;
+            }, {});
+            const sortedYears = Object.keys(yearCounts).sort();
+            const traceTahun = {
+                x: sortedYears,
+                y: sortedYears.map(y => yearCounts[y]),
+                type: 'bar',
+                marker: { color: '#4f46e5' }
+            };
+            Plotly.newPlot('chart-tahun', [traceTahun], { margin: { t: 20, b: 30, l: 40, r: 10 }, height: 300 });
+
+            // Render Grafik Pencipta
+            const creatorCounts = {};
+            data.forEach(i => { creatorCounts[i.pencipta] = (creatorCounts[i.pencipta] || 0) + 1; });
+            const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+            const tracePencipta = {
+                x: sortedCreators.map(c => c[1]),
+                y: sortedCreators.map(c => c[0]),
+                type: 'bar',
+                orientation: 'h',
+                marker: { color: '#ec4899' }
+            };
+            Plotly.newPlot('chart-pencipta', [tracePencipta], { margin: { t: 20, b: 30, l: 150, r: 10 }, height: 300 });
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('tabel-body');
+            tbody.innerHTML = data.map(i => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="p-3">${i.id || '-'}</td>
+                    <td class="p-3 font-medium">${i.judul}</td>
+                    <td class="p-3">${i.pencipta}</td>
+                    <td class="p-3">${i.tahun}</td>
+                </tr>
+            `).join('');
+        }
+
+        init();
+    </script>
+</body>
+</html>
